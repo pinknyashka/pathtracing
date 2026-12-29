@@ -1,16 +1,16 @@
 # AGENTS.md
 
-- Project: CPU path tracer in C++20, built with CMake. Scene: white rough-plastic unit cube (white diffuse + GGX microfacet sheen) at the origin + a thin 2×2 neon-glowing red square frame (emission; 4 transformed boxes, ring plane at local `z = 0`, i.e. centered on the cube center — an equatorial ring) pitching about the world X axis (12 s period); static camera at `(0, 2, 9)` looking at the origin. Frame bars are OBBs: `Box` carries a rigid transform (`Mat3 R`, `Vec3 T`); `Scene::setFrameAngle(θ)` drives the pitch (`R = Mat3::rotX(θ)`). The material model (rough-plastic cube, neon frame) landed in Milestone 4 — `docs/plan-materials.md`. Milestone 5 adds a **strong neutral ambient fill light** (`Scene::envRadiance(dir)`, a vertical-gradient light estimated by NEE) that illuminates the cube so it reads as a bright **white** object; it is a light, not a visible sky — the background (empty void) stays **black** because nothing out there reflects light, and the neon ring remains the only saturated (red) source. Milestone 6 makes the ring's glow **distinct on the cube**: the neon red is 8× brighter (`neon({32.0, 0.18, 0.12})`, G/B unchanged) and the ambient is scaled to ~0.75× (`3.4/2.6/1.9`), so the cube's top face reads bright **white with a clear red cast** (tone-mapped R−G ≈ 10 levels) instead of M5's sub-level tinge. Milestone 7 makes the cube's surface read as **reflective**: the cube is now white **glossy** plastic (`Material::glossyWhite()` — F0 0.04→0.15 pearl-level, roughness 0.40→0.30) and the ring red is 3× brighter (`neon({96.0, 0.18, 0.12})`), so the ring's cast concentrates into a strong red **reflection band** across the cube's top face (tone-mapped R−G ≈ 26–36 levels, vs M6's ~10) while the faces stay bright white and the void stays black. True point-mirror images of the ring on the cube are geometrically impossible (every face's mirror ray points into the void — the ring girdles the cube at its equator), so the band is the ring's microfacet-sheen reflection; full analysis: `docs/plan-reflections.md`.
+- Project: CPU path tracer in C++20, built with CMake. Scene: white rough-plastic unit cube (white diffuse + GGX microfacet sheen) at the origin + a thin 2×2 neon-glowing red square frame (emission; 4 transformed boxes, ring plane at local `z = 0`, i.e. centered on the cube center — an equatorial ring) pitching about the world X axis (12 s period); static camera at `(0, 2, 9)` looking at the origin. Frame bars are OBBs: `Box` carries a rigid transform (`Mat3 R`, `Vec3 T`); `Scene::setFrameAngle(θ)` drives the pitch (`R = Mat3::rotX(θ)`). The material model (rough-plastic cube, neon frame) landed in Milestone 4 — `docs/plan-materials.md`. Milestone 5 adds a **strong neutral ambient fill light** (`Scene::envRadiance(dir)`, a vertical-gradient light estimated by NEE) that illuminates the cube so it reads as a bright **white** object; it is a light, not a visible sky — the background (empty void) stays **black** because nothing out there reflects light, and the neon ring remains the only saturated (red) source. Milestone 6 makes the ring's glow **distinct on the cube**: the neon red is 8× brighter (`neon({32.0, 0.18, 0.12})`, G/B unchanged) and the ambient is scaled to ~0.75× (`3.4/2.6/1.9`), so the cube's top face reads bright **white with a clear red cast** (tone-mapped R−G ≈ 10 levels) instead of M5's sub-level tinge. Milestone 7 makes the cube's surface read as **reflective**: the cube is now white **glossy** plastic (`Material::glossyWhite()` — F0 0.04→0.15 pearl-level, roughness 0.40→0.30) and the ring red is 3× brighter (`neon({96.0, 0.18, 0.12})`), so the ring's cast concentrates into a strong red **reflection band** across the cube's top face (tone-mapped R−G ≈ 26–36 levels, vs M6's ~10) while the faces stay bright white and the void stays black. True point-mirror images of the ring on the cube are geometrically impossible (every face's mirror ray points into the void — the ring girdles the cube at its equator), so the band is the ring's microfacet-sheen reflection; full analysis: `docs/plan-reflections.md`. Milestone 8 adds a second ring: a larger 3×3 **blue** neon ring (`Scene::kFrame2Half = 1.5`, `frame2Mat = neon({0.12, 0.18, 96.0})` — symmetric to the red, hue rotated) that **counter-rotates** about the same world X axis (`setFrameAngle(θ)` drives the red ring by +θ and the blue ring by −θ, same 12 s period); it is larger so the two rings never intersect (the blue ring's inner bar edge sits 1.44 from the origin, outside the red ring's farthest corner ≈1.4145), and the tracer's NEE samples both rings (each weighted by its own area — two unbiased estimators that sum to the union light). The cube's top face gains a blue cast (B−G ≈ 11 tone-mapped levels) on top of M7's red reflection band (R−G ≈ 26).
 - Everything is computed on CPU by design — no GPU shaders/hardware acceleration. Frame-rate drops at high `--spp`/`--res` are expected, not bugs.
 - SDL2 is an optional dependency: if `find_package(SDL2)` fails, the renderer must fall back to writing PPM frames to `frames/`. Don't assume a window will open.
 - Build: out-of-source `build/` (never commit it).
-  - Configure: `cmake -B build` (this machine: use the README "Local toolchain" line — local CMake/Ninja + `C:/msys64/ucrt64/bin/g++.exe`)
+  - Configure: `cmake -B build` (this workstation: use the README "Local toolchain" line — VS 18's bundled CMake/Ninja + MSVC 14.50 via `vcvarsall.bat x64`; SDL2 prefix `third_party/sdl2-msvc`)
   - Build: `cmake --build build -j`
   - Test: `ctest --test-dir build` (single test: `ctest --test-dir build -R <name>`)
 - Layout: `src/math` (Vec3/Ray), `src/scene` (geometry, materials, camera), `src/render` (tracer, display), `tests/`, `src/main.cpp` (CLI + animation loop).
 - Radiance is HDR through the tracer (emission > 1.0); tone-map/clamp only at display or PPM write time.
 - Tracer correctness relies on next-event estimation sampling the frame directly — a thin frame is rarely hit by random bounces; don't remove NEE.
-- Before declaring the renderer correct, run the full ctest suite plus a PPM smoke check. Deterministic recipe (static camera, no timing race): `pathtracer --width 320 --height 320 --spp 32 --frames 1 --time 0.0 --out smoke7` then `smoke_stats smoke7/frame_0001.ppm` — at t=0 s the equatorial ring is face-on (θ=0, ring plane at z=0 through the cube center): expect bright-red ring top/bottom bands + side bars (≈978 brightRed px; the neon frame is exact emission and unchanged by the ambient, now tone-mapping to a clamped (≈252, 33, 23)), the cube's **top** face bright **white with a strong red reflection band** (avgR≈178 vs avgG≈avgB≈151 — M7's distinct sheen reflection, R−G ≈ 26 levels; all region px lit, maxR≈193 = the sheen hotspot), the **front** face bright **neutral** white too (ambient-only at θ=0), and all four background corner boxes **black** (0.00 — the void reflects nothing; `dark` ≈ 97% of pixels).
+- Before declaring the renderer correct, run the full ctest suite plus a PPM smoke check. Deterministic recipe (static camera, no timing race): `pathtracer --width 320 --height 320 --spp 32 --frames 1 --time 0.0 --out smoke8` then `smoke_stats smoke8/frame_0001.ppm` — at t=0 s both equatorial rings are face-on and coplanar (θ=0, ring planes at z=0 through the cube center; the blue ring encloses the red one): expect bright-red ring top/bottom bands + side bars (≈977 brightRed px; the neon frame is exact emission and unchanged by the ambient, tone-mapping to a clamped (≈252, 33, 23)) AND bright-blue bands + side bars outside them (≈1509 brightBlue px; the blue band cores tone-map to a clamped (≈27, 39, 252)), the cube's **top** face bright **white with a red reflection band and a blue cast** (avgR≈175 vs avgG≈150, avgB≈161 — R−G ≈ 26 red band (M7) plus B−G ≈ 11 blue cast (M8); all region px lit, maxR≈190), the **front** face bright **neutral** white too (ambient-only at θ=0 — both rings lie behind it), and all four background corner boxes **black** (0.00 — the void reflects nothing; `dark` ≈ 96% of pixels).
 - Keep this file updated as the build system, compiler flags, and test setup are finalized.
 - Todo discipline: maintain a session todo list and update it every time a subgoal is finished — mark a task `in_progress` before starting it and `completed` as soon as it is verified. Never batch status updates at the end of a session.
 
@@ -30,17 +30,17 @@ If the task is complex:
 3. If you lack information about external libraries, frameworks, or existing codebase architecture, delegate the research to @scout before generating code.
 4. Wait for the sub-agent's response, analyze the result, and conclude the session.
 
-## Status (as of 2026-10-06, after Milestone 7: reflections on the cube surface)
+## Status (as of 2026-12-29, after Milestone 8: blue counter-rotating ring; workstation migrated to MSVC)
 
-- Repo at https://github.com/pinknyashka/pathtracing (public); local `origin` = that URL. Remote `main` is in sync with local through the Milestone-4 commit `2a2c54b`; Milestones 5–7 were verified locally in the working tree (left uncommitted by the M6 session and, by user choice, M7 was built on top) and are committed together as one commit `27b6b9a` (2026-10-06). The **push is deferred** — github.com was unreachable (network down, verified via `git ls-remote`) at commit time; run `git push origin main` (two commits: `27b6b9a` + the bookkeeping commit) once the network is back.
+- Repo at https://github.com/pinknyashka/pathtracing (public); local `origin` = that URL. Remote `main` is in sync with local through the Milestone-7 bookkeeping commit `7429363` — verified via `git ls-remote` on 2026-12-29 (the earlier "push deferred" note was stale: `27b6b9a` + `7429363` had already been pushed). Milestone 8 + the workstation toolchain migration ride on the next commit (2026-12-29 session).
   - Push: a plain `git push origin main` works — Windows Credential Manager holds a GitHub credential for `pinknyashka` with push scope (pushed `f8d5c72..6b7d5a8` on 2026-10-05 and `1861242..8bc8759` on 2026-10-06 without an explicit token). Fallback if that credential expires: push with a token that has `public_repo`/`repo` scope (a read-only token gets 403): `git -c credential.helper= push https://x-access-token:<TOKEN>@github.com/pinknyashka/pathtracing.git main` — the `credential.helper=` override stops the token being saved to Windows Credential Manager.
-- Toolchain blocker RESOLVED offline (no msys2 package changes): `D:\Projects\__tools\mingw_7_2_0` on the machine PATH shadowed ucrt64's runtime DLLs, so gcc-15 frontends crashed at startup with `0xC00000FD`. Fix: User PATH now starts with `C:\msys64\ucrt64\bin`, plus 8 DLLs staged next to cc1/cc1plus. Full report + prevention runbook: `docs/toolchain-incident-2026-10-05.md`.
+- **Workstation migrated (2026-12-29)**: this checkout now lives at `E:\Repositories\pathtracing` on a machine with **no msys2/gcc and no `D:\Projects\__tools`** — the old toolchain notes below (PATH shadowing, DLL staging, `docs/toolchain-incident-2026-10-05.md`) describe the previous workstation and are kept for history only. This workstation builds with **MSVC 14.50** (VS 18 Community); see "Toolchain notes (this machine)" at the bottom. The stale `build/` CMake cache (pointing at the old machine's compiler) was deleted and reconfigured.
 - NEE self-blocking fixed in `src/render/tracer.h`: the visibility test now skips emissive boxes (it used to block on the sampled bar's own front face), and the emission contribution uses `cosEmit/d²`. Verified with a 1024-spp probe: lit.x=0.0503, shadow=0.0, framePix=(4.0, 0.18, 0.12); `test_tracer` expects lit.x in 0.035–0.065.
 - CLI parser fixed: `parseArgs` called its `value()` lambda twice (each call bumps the arg index, so every option value was skipped — `--width 320` parsed as 0). Parser moved to `src/cli_args.h`, `--accumulate` branch restored, covered by `tests/test_args.cpp`.
 - CLI strictness fixed: `parseArgs` now rejects non-numeric/overflow values for `--width/--height/--spp/--frames` and negative `--seed` (previously `atoi` silently mapped junk to 0, e.g. `--frames abc` ran forever in PPM mode). `Display::writePPM` returns bool; `main` exits 1 with a diagnostic if a frame can't be written. Covered by extended `test_args` + new `test_display` (toneMap checks + PPM write/read round trip).
 - ctest 9/9 pass: `test_vec3`, `test_box`, `test_camera`, `test_light`, `test_scene`, `test_material`, `test_tracer`, `test_args`, `test_display`.
 - PPM smoke check PASS (320x320, 16 spp, camera behind the frame at t≈9.6s, analyzed with `build/smoke_stats.exe`): 2298 bright-red frame px; the cube face facing the frame is lit and red-dominant (maxR≈13 = tone-mapped lit.x≈0.05; ~65% of face px lit, the rest in bar shadow); top face + background black. Re-verified after the CLI/display changes: frames at t_wall 9.3–9.8s show 2600–3700 bright-red px, lit red-dominant cube front, black top face + background boxes. (Note: `smoke_stats` regions are tuned for t≈9.3–9.8s; earlier in the behind-frame window, e.g. t≈9.0s, a frame bar can project into the lower-left "background" region — that is the bar itself, not a lighting leak.)
-- All work pushed to GitHub `main` (through the Milestone-4 commit `2a2c54b`); Milestones 5–7 ride along as one commit (`27b6b9a`) — push pending, network was down.
+- All work pushed to GitHub `main` through `7429363` (Milestone-7 bookkeeping); Milestone 8 commits on top (2026-12-29).
 - **Milestone 7 (complete, 2026-10-06): reflections on the cube surface** — the ring's cast on
   the cube was a red *tint* on a matte cube (M6: top-face R−G ≈ 10 tone-mapped level). Make the
   surface read as **reflective**: the cube is now white **glossy** plastic (new preset
@@ -325,10 +325,75 @@ If the task is complex:
   (verified 2026-10-06). The glossy white cube framed by the glowing red ring, the
   reflection band tracking the ring through the wobble (visual, user-confirmed).
 
-## Toolchain notes (this machine)
+## Milestone 8 (complete, 2026-12-29): blue counter-rotating ring
 
-- Compiler: msys2 ucrt64 GCC 15.2.0 at `C:\msys64\ucrt64\bin\g++.exe`; CMake/Ninja are local at `D:\Projects\__tools\{cmake,ninja}` (configure line in README).
-- **PATH pitfall**: the machine PATH contains `D:\Projects\__tools\mingw_7_2_0\mingw64\bin` (2017-era libgmp/libmpfr/libmpc/libwinpthread + binutils). If `C:\msys64\ucrt64\bin` is not ahead of it on PATH, cc1/cc1plus load the 2017 DLLs and crash at startup with `0xC00000FD`, no diagnostics. `C:\msys64\ucrt64\bin` is first in the **User** PATH (set 2026-10-05).
-- **Stale-session gotcha**: processes started before a PATH change (including this CLI) keep the old PATH. In shell commands, re-derive it first: `$u=[Environment]::GetEnvironmentVariable("Path","User"); $m=[Environment]::GetEnvironmentVariable("Path","Machine"); $env:PATH="$u;$m"`.
-- Backstop: the frontends' own directory (`C:\msys64\ucrt64\lib\gcc\x86_64-w64-mingw32\15.2.0\`) holds staged copies of libwinpthread-1, libgcc_s_seh-1, libgmp-10, libmpfr-6, libmpc-3, libisl-23, zlib1, libzstd. After any msys2 gcc update (new version dir), re-stage them — see `docs/toolchain-incident-2026-10-05.md` section 6.
-- Network was down (no VPN) on 2026-10-05 morning but GitHub became reachable later that day (push of `8226713..cc58337` succeeded, see Status). If the network is down again, msys2 mirrors and GitHub push are unreachable — never plan a fix that requires `pacman -Sy` or a push; verify connectivity (`git ls-remote`) first.
+- Goal: a second ring around the cube — **blue**, spinning in the **opposite
+  direction** to the red one.
+- Design: the new ring is **larger** (`Scene::kFrame2Half = 1.5` → a 3×3 hoop
+  vs the red ring's 2×2) so the two never intersect: the blue ring's closest
+  approach to the origin (inner bar edge, `1.5 − 0.06 = 1.44`) stays outside
+  the red ring's farthest point (corner, `√2 ≈ 1.4145`) for every pair of
+  pitch angles. Equal-size rings would coincide at θ=0 and pass through each
+  other as they counter-rotate. The blue neon is symmetric to the red
+  (`frame2Mat = neon({0.12, 0.18, 96.0})` — same 96.0 dominant channel, hue
+  rotated; tone-maps to a clamped (≈27, 39, 252)).
+- Implementation: `Scene` gains a nested `LightRing` struct (half/thick/
+  emission/barArea/area/normal/R + `setAngle` + `samplePoint`) and a
+  `rings[2]` array — `rings[0]` = red, `rings[1]` = blue; the old flat
+  `lightArea`/`lightNormal`/`frameR`/`sampleLightPoint` members are gone
+  (per-ring data lives in `rings`). `setFrameAngle(θ)` drives the red ring by
+  +θ and the blue ring by **−θ** (counter-rotation, same 12 s period) and
+  updates both bar groups' `R` (red bars `boxes[0..3]`, blue bars
+  `boxes[4..7]`, cube `boxes[8]`). `main.cpp` is unchanged — the animation
+  loop's single `setFrameAngle(angle)` call drives both rings.
+- Tracer (`src/render/tracer.h`): the ring NEE now loops over **both rings**,
+  each sampled `kVisSamples` times and weighted by its own area — two
+  unbiased estimators that simply sum to the union light (the single-ring M3–M7
+  estimator is preserved exactly for the red ring). The visibility test still
+  skips ALL emissive boxes (both rings): the sampled point lies on the ring
+  itself, and the thin rings' mutual occlusion is negligible (same
+  approximation as before).
+- Tests: `test_light` (9 boxes; per-ring areas 0.4656 red / 0.7056 blue;
+  per-ring plane + bar/hole + distribution checks; blue material identity),
+  `test_scene` (both rings' normals per θ ∈ {0°, 90°, 180°} — red
+  `(0,−sinθ,cosθ)`, blue `(0,+sinθ,cosθ)`; per-ring sampled-point plane/bar
+  tests; bar-group transforms; explicit counter-rotation check at θ=0.7 rad),
+  `test_tracer` re-anchored + extended (probed 64 spp × 64 seeds, MSVC):
+  LIT top face `x∈[1.94,2.69]`, `y∈[1.24,1.40]`, `z∈[1.50,1.84]`,
+  `x−y∈[0.67,1.35]`, `x/y∈[1.50,2.03]`, min z > max y and min x > max z over
+  all seeds → asserts `x∈(1.5,3.6)`, `x−y > 0.45`, `x > 1.2·y`, `x > z`
+  (the red ring still out-radiates the blue ring on the x channel — its bars
+  sit closer, which wins over the blue ring's 1.5× area), and **new** `z > y`
+  (the blue ring's 96-channel cast lifts the top face's blue above its green;
+  a broken blue ring drops z to the ambient/red level). FRONT-FACE stays
+  bright neutral white (`x=y=z∈[1.95,2.06]`, `x−y = 0.0000` — at θ=0 both
+  rings lie in the z=0 plane behind the face). RED FRAME stays exact emission
+  (96.0, 0.18, 0.12) — the coplanar blue ring neither blocks nor contaminates
+  the ray (it crosses the ring plane only at the red bar). **New BLUE FRAME**:
+  ray to the blue top bar's front face (0, 1.47, +0.03) returns exact
+  emission (0.12, 0.18, 96.0). ctest 9/9.
+- Smoke v8 PASS (320×320 @ 32 spp, `--time 0.0`, `smoke8/`): **1509
+  brightBlue px** (new counter) + 977 brightRed (M7: 978 — the red ring is
+  unchanged); blue top band (22.8, 32.9, 251.6) with core pixels exactly
+  (27, 39, 252) = the clamped emission tone-map, bottom band (18.8, 27.0,
+  231.5), side bars ≈(13.9, 20.1, 165.7) (the side bars drift ~3 columns
+  across the image — perspective tilt — so their region boxes are wider than
+  the red ring's); red bands/bars identical to M7 ((251.6, 33.5, 23.2) etc.);
+  **cube top** (175.4, 149.8, 161.2) — R−G ≈ 26 (red band intact) **and
+  B−G ≈ 11 (blue cast)**, all 93 region px lit, maxR 190 / maxB 174; all four
+  background corners exactly black; `dark` ≈ 95.8% (M7: 97.3% — the blue ring
+  adds ~1.5% of pixels). `smoke8/` added to `.gitignore`.
+- Window acceptance: `pathtracer.exe --frames 2` (no `--out`) opened the SDL
+  window, 960×540 @ 4 spp ≈ 49.9 ms first frame, 45.2 ms second (≈20–22 fps),
+  clean exit rc=0 (verified 2026-12-29, MSVC build). The red ring and the
+  larger blue ring counter-rotate around the glossy white cube (visual).
+
+## Toolchain notes (this machine — workstation migrated 2026-12-29)
+
+- This checkout lives at `E:\Repositories\pathtracing`. The previous workstation (msys2 ucrt64 GCC 15.2 + `D:\Projects\__tools\{cmake,ninja}` + the PATH-shadowing/DLL-staging incident of 2026-10-05, `docs/toolchain-incident-2026-10-05.md`) is gone from this machine: no `C:\msys64`, no `D:` drive. Those notes are history only.
+- Compiler: **MSVC 14.50** (cl 19.50) from Visual Studio 18 Community at `E:\Programs\Microsoft Visual Studio\18\Community`; Windows SDK 10.0.26100. CMake + Ninja are the **VS-bundled** ones under `...Community\Common7\IDE\CommonExtensions\Microsoft\CMake\{CMake,Ninja}\bin` (no system CMake). OpenMP is found by CMake (`/openmp`).
+- Every build command must run inside the MSVC environment, e.g. `cmd /c "call ""E:\Programs\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvarsall.bat"" x64 && <cmake> ..."`.
+- SDL2: the vendored `third_party/sdl2` prefix is **MinGW-built (old machine) and not MSVC-compatible** (its headers include `strings.h`, which MSVC lacks). Rebuild from the local source with `third_party/build_sdl2_msvc.cmd` (video-only static, same flags as the old `build_sdl2.ps1`; source `third_party/sdl2-src`, no network needed) → prefix `third_party/sdl2-msvc` (CMake configs in `cmake/`, lib `lib/SDL2-static.lib`). Configure with `-DSDL2_DIR=E:/Repositories/pathtracing/third_party/sdl2-msvc/cmake`. `third_party/` is gitignored.
+- Configure/build/test from the repo root (inside vcvars): `cmake -S . -B build -G Ninja -DCMAKE_MAKE_PROGRAM=<ninja> -DSDL2_DIR=<sdl2-msvc>/cmake`, then `cmake --build build -j`, then `ctest --test-dir build`.
+- MSVC quirks seen: C4244 (`geometry.h` int→float) and C4457 (`tracer.h` `h` shadowing) warnings are pre-existing and harmless; the MinGW-only `-static` link flag is correctly skipped on MSVC (CMakeLists branches).
+- Network: GitHub reachable on 2026-12-29 (`git ls-remote` OK); `git push origin main` uses whatever credential Windows Credential Manager holds for this user (the old machine's `pinknyashka` credential note may not apply here — if push auth fails, use the token fallback in Status).

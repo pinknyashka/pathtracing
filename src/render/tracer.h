@@ -105,7 +105,7 @@ public:
             if (!any) {
                 // No geometry hit: this is empty space, and it stays BLACK.
                 // Nothing out in the void reflects light (only the cube and the
-                // glowing frame do), so a primary ray that escapes sees black.
+                // glowing rings do), so a primary ray that escapes sees black.
                 // A bounce that escapes also adds nothing: the ambient light's
                 // illumination of every surface is estimated by NEE below, and
                 // sampling it again through the bounce would double-count it and
@@ -121,33 +121,45 @@ public:
             }
 
             // Next-event estimation with the full combined BRDF: both the
-            // diffuse term and the GGX sheen are lit by the ring in one shot
-            // (bounce rays that reach the frame add nothing, so NEE is the
-            // only ring->surface estimator).
+            // diffuse term and the GGX sheen are lit by the rings in one shot
+            // (bounce rays that reach the rings add nothing, so NEE is the
+            // only ring->surface estimator). M8: there are two rings -- the
+            // red one and the counter-rotating blue one; each ring is sampled
+            // kVisSamples times and weighted by its own area, so the two
+            // per-ring estimators simply add and the total is the union of the
+            // two lights (unbiased). The visibility test skips ALL emissive
+            // boxes (both rings): the sampled point lies on the ring itself,
+            // so testing against the rings would waste samples on self-hits;
+            // the thin rings' mutual occlusion is negligible -- the same
+            // approximation as the single-ring M3-M7 NEE.
             const Vec3 wo = r.dir * (-1.f);
             Vec3 nee{0, 0, 0};
-            for (int k = 0; k < kVisSamples; ++k) {
-                const Vec3 lp = scene.sampleLightPoint(rng);
-                const Vec3 toL = lp - hit.point;
-                const float dist = toL.length();
-                const Vec3 li = toL * (1.f / dist);
-                const float cosL = hit.normal.dot(li);
-                if (cosL <= 0.f) continue;
-                const float cosEmit = (-li).dot(scene.lightNormal);
-                if (cosEmit <= 0.f) continue;
-                const Ray vis{hit.point + hit.normal * 1e-3f, li};
-                bool blocked = false;
-                for (const auto& b : scene.boxes) {
-                    if (b->mat->isEmissive()) continue;
-                    Hit h;
-                    if (b->intersect(vis, 1e-3f, dist - 1e-3f, h)) { blocked = true; break; }
+            for (int ri = 0; ri < 2; ++ri) {
+                const auto& ring = scene.rings[ri];
+                Vec3 ringNee{0, 0, 0};
+                for (int k = 0; k < kVisSamples; ++k) {
+                    const Vec3 lp = ring.samplePoint(rng);
+                    const Vec3 toL = lp - hit.point;
+                    const float dist = toL.length();
+                    const Vec3 li = toL * (1.f / dist);
+                    const float cosL = hit.normal.dot(li);
+                    if (cosL <= 0.f) continue;
+                    const float cosEmit = (-li).dot(ring.normal);
+                    if (cosEmit <= 0.f) continue;
+                    const Ray vis{hit.point + hit.normal * 1e-3f, li};
+                    bool blocked = false;
+                    for (const auto& b : scene.boxes) {
+                        if (b->mat->isEmissive()) continue;
+                        Hit h;
+                        if (b->intersect(vis, 1e-3f, dist - 1e-3f, h)) { blocked = true; break; }
+                    }
+                    if (!blocked)
+                        ringNee = ringNee + ring.emission
+                             * combinedBrdf(*hit.material, wo, li, hit.normal)
+                             * cosL * cosEmit / (dist * dist);
                 }
-                if (!blocked)
-                    nee = nee + scene.frameMat.emission
-                         * combinedBrdf(*hit.material, wo, li, hit.normal)
-                         * cosL * cosEmit / (dist * dist);
+                nee = nee + ringNee * (ring.area / (float)kVisSamples);
             }
-            nee = nee * (scene.lightArea / (float)kVisSamples);
             acc = acc + scale * nee;
 
             // M5: ambient sky, also estimated by NEE. Cosine sampling makes the
@@ -155,7 +167,7 @@ public:
             // sample is just L_sky * albedo); the same samples light the GGX
             // sheen. Unlike the ring NEE (which skips emitters to avoid
             // self-blocking), the sky is blocked by any geometry -- the neon
-            // ring occludes part of it. The /kPi from the cosine pdf folds into
+            // rings occlude part of it. The /kPi from the cosine pdf folds into
             // the weight, leaving combinedBrdf * kPi per sample.
             Vec3 sky{0, 0, 0};
             for (int k = 0; k < kVisSamples; ++k) {
